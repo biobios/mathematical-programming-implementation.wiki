@@ -2,14 +2,10 @@
 
 ## 本章の目的
 
-本章では、eaxlibライブラリがコンポーネント指向で設計されていることを理解し、以下を学びます：
-
-1. **モジュラーアーキテクチャ** - EAXの構成要素と合成方法
-2. **EAX_tabu と ParentReferenceMerger の統合** - 高度なコンポーネント合成
-3. **カスタム個体クラス** - タブーサーチの状態管理
-4. **エントロピー評価** - 多目的最適化の実装
-
-具体的には、`EAX_tabu<N_AB_e_set_assembler_builder, ParentReferenceMerger>` を使用し、デフォルトの `SubtourMerger` を より高度な `ParentReferenceMerger` に置き換える方法を実装します。
+- eaxlibの**コンポーネント指向設計**を理解する
+- `EAX_tabu` と `ParentReferenceMerger` を組み合わせた高度なEAX変種を実装する
+- タブーサーチを活用した局所最適の脱出方法を学ぶ
+- カスタム個体クラスによる状態管理の方法を学ぶ
 
 ## EAXアーキテクチャとコンポーネント合成
 
@@ -17,11 +13,11 @@
 
 EAXは3つの独立したモジュールから構成されています：
 
-```
+```text
 EAX = ESetAssemblerBuilder + ABCycleFinder + SubtourMerger
 ```
 
-異なるEAX変種は、これらのモジュールを組み合わせることで作成されます：
+異なるEAX変種は、これらのモジュールを組み合わせることで作成されます。以下は主な変種の例です：
 
 | 変種 | ESetアセンブラー | ABサイクルファインダー | マージャー | 用途 |
 |------|-----------------|---------------------|-----------|------|
@@ -166,25 +162,61 @@ for (size_t generation = 0; generation < num_generations; ++generation) {
 
 ## 実行結果
 
-アルゴリズムは以下の成績を達成：
+実装したアルゴリズムは以下の成績を達成します：
 - **第300世代**: 距離 = 27,758
 - **第400世代**: 距離 = 27,701
 - **第500世代以降**: 距離 = 27,693（安定、最適に接近）
 - **att532.tspの最適解**: 27,686
 
-ParentReferenceMerger は、サブツアーマージ判定に集団知識を組み込むことで、一貫して最適に近い解を提供します。
+`ParentReferenceMerger` は、サブツアーマージ判定に集団知識を組み込むことで、一貫して最適に近い解を提供します。
 
-## 重要な学習ポイント
+## コードの解説
 
-1. **型レベルの合成**: EAX変種は型レベルでコンポーネントを合成して作成
-2. **引数順序**: BuilderArgsTuple → MergerArgsTuple → FinderArgsTuple
-3. **参照パラメータ**: `std::forward_as_tuple()` で効率的な const 参照を実現
-4. **マージャー戦略**:
-   - `SubtourMerger`: シンプルな距離ベースのマージ
-   - `ParentReferenceMerger`: 集団知識を活用したマージ
-5. **カスタムコンポーネント**: 正しいインターフェースを実装すれば、任意のモジュールをプラグイン可能
+### 1. 型レベルのコンポーネント合成
 
-## コンポーネントインターフェース
+EAX変種は型レベルでコンポーネントを合成して作成します：
+
+```cpp
+using EAX_tabu_N_AB_with_ParentRef = 
+    eax::EAX_tabu<eax::N_AB_e_set_assembler_builder, eax::ParentReferenceMerger>;
+```
+
+`EAX_tabu` は `SubtourMerger` をカスタマイズ可能なテンプレートです。`ParentReferenceMerger` を渡すことで、デフォルトの `SubtourMerger` を置き換えます。
+
+### 2. 引数の順序と役割
+
+交叉関数を呼び出す際の引数順序は重要です：
+
+```cpp
+auto children = eax_tabu_n_ab(
+    parent1, parent2,
+    30,                                      // 子の数
+    tsp, rng,
+    std::make_tuple(5),                      // BuilderArgsTuple: N=5
+    std::forward_as_tuple(reference_parents), // MergerArgsTuple: 参照親
+    std::forward_as_tuple(tabu_edges)        // FinderArgsTuple: タブーエッジ
+);
+```
+
+- **BuilderArgsTuple** (1番目): `N_AB_e_set_assembler_builder` の N 値
+- **MergerArgsTuple** (2番目): `ParentReferenceMerger` の参照親
+- **FinderArgsTuple** (3番目): `TabuABCycleFinder` のタブーエッジリスト
+
+### 3. 参照パラメータの効率的な渡し方
+
+`std::forward_as_tuple()` を使うことで、効率的な const 参照を実現します。
+これにより、コストの高いコピーを回避できます。
+
+### 4. マージャー戦略の違い
+
+- **`SubtourMerger`**: シンプルな距離ベースのマージ
+- **`ParentReferenceMerger`**: 集団知識を活用したマージ（より高度）
+
+### 5. カスタムコンポーネントの実装
+
+正しいインターフェースを実装すれば、任意のモジュールをプラグイン可能です。
+
+## 上級者向け：コンポーネントインターフェース
 
 ### SubtourMerger インターフェース
 
@@ -214,18 +246,53 @@ class SampleABCycleFinder {
 };
 ```
 
-## 応用例
+独自のコンポーネントを実装する場合は、これらのインターフェースに従ってください。
 
-- **EAX_tabu_Rand_ParentRef**: ランダムAB-サイクル選択と親ガイドマージの組み合わせ
-- **適応的参照集団**: 多様性に基づいて参照親の個数を動的に調整
-- **カスタムマージャー**: ドメイン特有のマージ戦略を実装
-- **ハイブリッド手法**: 複数のマージャー戦略を組み合わせる
+## 確認ポイント
+
+- [ ] `EAX_tabu` のテンプレートパラメータを理解している
+- [ ] `ParentReferenceMerger` と `SubtourMerger` の違いを理解している
+- [ ] タブーエッジの管理方法を理解している
+- [ ] 引数の順序（BuilderArgsTuple → MergerArgsTuple → FinderArgsTuple）を理解している
+- [ ] `std::forward_as_tuple` の役割を理解している
+
+## よくある問題
+
+### コンパイルエラー: テンプレート引数が合わない
+
+`EAX_tabu` のテンプレートパラメータの順序を確認してください。第1引数が `ESetAssemblerBuilder`、第2引数が `SubtourMerger` です。
+
+### 実行時エラー: 参照親のインデックスが範囲外
+
+参照親を選択する際のインデックス計算を確認してください。集団サイズを超えないように `%` 演算子を使います。
+
+### 解が改善されない
+
+- タブーリストのサイズを調整してみる
+- 参照親の個数を変えてみる
+- N（AB-サイクルの個数）を調整してみる
+
+## 次のステップ
+
+本章で、eaxlibのコンポーネント指向設計を活用して、高度なEAX変種を実装する方法を学びました。
+
+ここまでのチュートリアルで、基本的なTSPソルバから始めて、エントロピー選択やタブーサーチなど、
+最先端の技術を組み込んだソルバまで実装できるようになりました。
+
+さらに探求したい場合：
+- 異なるコンポーネントの組み合わせを試す
+- カスタムマージャーやファインダーを実装する
+- より大きなTSPインスタンスで性能を評価する
 
 ## 参考資料
 
-- **API ドキュメント**: mpi-wiki/API-Reference.md
+- **API ドキュメント**: [API-Reference.md](API-Reference.md)
 - **ParentReferenceMerger**: `src/libeaxlib/parent_reference_merger.hpp`
 - **TabuABCycleFinder**: `src/libeaxlib/tabu_ab_cycle_finder.hpp`
 - **EAX_tabu 定義**: `src/libeaxlib/eax_tabu.hpp`
 - **カスタム個体クラス**: `src/sample_eax/sample_tabu_individual.hpp`
 - **完全な実装**: `src/sample_eax/main.cpp`
+
+---
+
+[← 前の章へ](TSP-GA-Tutorial-04-Entropy-Selection.md) | [目次に戻る](TSP-GA-Tutorial-Plot.md)
